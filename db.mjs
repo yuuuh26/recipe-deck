@@ -1,3 +1,4 @@
+import {reflectionText} from './model.mjs';
 import {changedCharacters} from './cloud-policy.mjs';
 const NAME = 'recipe-deck';
 const VERSION = 3;
@@ -65,7 +66,10 @@ export async function write(stores, callback, {expectedRevision, recovery, recip
         meta.textChanges ??= 0; meta.acknowledgedTextChanges ??= 0;
         meta.revision++; meta.lastEditAt = Date.now();
         if (recipe) {
-          for (const key of ['recipeText', 'notes', 'reflection', 'nextChanges', 'improvementText', 'improvementSummary']) meta.textChanges += changedCharacters(previous?.[key], recipe[key]);
+          for (const key of ['recipeText', 'notes', 'improvementText', 'improvementSummary']) meta.textChanges += changedCharacters(previous?.[key], recipe[key]);
+          const reflectionChanges = changedCharacters(reflectionText(previous || {}), reflectionText(recipe));
+          meta.textChanges += reflectionChanges;
+          if (!reflectionChanges && JSON.stringify(previous?.reflectionFormatting || []) !== JSON.stringify(recipe.reflectionFormatting || [])) meta.immediateRevision = meta.revision;
           if ((previous?.rating ?? null) !== recipe.rating || JSON.stringify(previous?.tagIds ?? []) !== JSON.stringify(recipe.tagIds) || (previous?.genre || '') !== (recipe.genre || '') || (previous?.version ?? 1) !== (recipe.version ?? 1)) meta.immediateRevision = meta.revision;
         } else meta.immediateRevision = meta.revision;
         cloud.put(meta); apply();

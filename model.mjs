@@ -1,13 +1,21 @@
 export const SCHEMA_VERSION = 1;
-export const APP_VERSION = 'v1.6.0';
+export const APP_VERSION = 'v1.7.0';
 export const DEFAULT_GENRES = ['鍋', '炒め物', 'パスタ'];
 export const titleOf = text => String(text).split(/\r?\n/).map(line => line.trim()).find(Boolean) || '無題のレシピ';
+export const reflectionText = recipe => [recipe.reflection, recipe.nextChanges].filter(Boolean).join('\n\n');
+export function reflectionRuns(recipe) {
+  const text = reflectionText(recipe);
+  return recipe.reflectionFormatting?.length
+    ? recipe.reflectionFormatting
+    : text ? [{text}] : [];
+}
+
 export const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
 
 export function filterRecipes(recipes, {keyword = '', minimum = 0, tagIds = [], genre = null} = {}) {
   const query = keyword.trim().toLocaleLowerCase();
   return recipes.filter(recipe =>
-    (!query || [recipe.title, recipe.recipeText, recipe.notes, recipe.reflection, recipe.nextChanges].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
+    (!query || [recipe.title, recipe.recipeText, recipe.notes, reflectionText(recipe)].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
     (!minimum || (recipe.rating !== null && recipe.rating >= Number(minimum))) &&
     tagIds.every(id => recipe.tagIds.includes(id)) &&
     (genre === null || (recipe.genre || '') === genre)
@@ -21,8 +29,11 @@ function recipeContext(recipe, tags) {
   if (names.length) output += '\n\n【タグ】\n' + names.join(' / ');
   if (recipe.genre) output += '\n\n【ジャンル】\n' + recipe.genre;
   if (recipe.notes) output += '\n\n【備考】\n' + recipe.notes;
-  if (recipe.reflection) output += '\n\n【前回の反省点】\n' + recipe.reflection;
-  if (recipe.nextChanges) output += '\n\n【次回変更したいこと】\n' + recipe.nextChanges;
+  const reflection = reflectionRuns(recipe);
+  if (reflection.length) {
+    output += '\n\n【前回感じたこと】\n' + reflection.map(run => run.strike ? '~~' + run.text + '~~' : run.text).join('');
+    if (reflection.some(run => run.strike)) output += '\n（~~で囲んだ箇所は訂正線付きです。）';
+  }
   return output;
 }
 
@@ -31,7 +42,7 @@ export function questionText(recipe, tags) {
 }
 
 export function improvementPrompt(recipe, tags) {
-  return recipeContext(recipe, tags) + '\n\n【改良の依頼】\n上のレシピを、前回の反省点と次回変更したいことを踏まえて改良してください。材料・分量・作り方に必要な変更を反映し、それ以外の内容はできるだけ維持してください。矛盾や不明点があれば、書き直す前に確認してください。完成したレシピは、1行目を料理名とし、そのままアプリに貼り付けられる平文の全文だけで出力してください。Markdownのコード枠や変更点の解説は不要です。';
+  return recipeContext(recipe, tags) + '\n\n【改良の依頼】\n上のレシピを、「前回感じたこと」を踏まえて改良してください。材料・分量・作り方に必要な変更を反映し、それ以外の内容はできるだけ維持してください。矛盾や不明点があれば、書き直す前に確認してください。完成したレシピは、1行目を料理名とし、そのままアプリに貼り付けられる平文の全文だけで出力してください。Markdownのコード枠や変更点の解説は不要です。';
 }
 
 export const recipeVersion = recipe => recipe.version ?? 1;
@@ -39,6 +50,7 @@ export function versionSnapshot(recipe) {
   return {
     version: recipeVersion(recipe), recipeText: recipe.recipeText, notes: recipe.notes,
     reflection: recipe.reflection || '', nextChanges: recipe.nextChanges || '', rating: recipe.rating,
+    ...(recipe.reflectionFormatting?.length ? {reflectionFormatting: structuredClone(recipe.reflectionFormatting)} : {}),
     genre: recipe.genre || '', savedAt: recipe.versionCreatedAt || recipe.createdAt,
     updatedAt: recipe.updatedAt, summary: recipe.versionSummary || '初版'
   };
@@ -51,7 +63,7 @@ export function createRecipeVersion(recipe, recipeText, summary = '', timestamp 
     versions: [...structuredClone(recipe.versions || []), versionSnapshot(recipe)],
     version: recipeVersion(recipe) + 1, versionCreatedAt: timestamp,
     versionSummary: summary.trim() || 'レシピを改良', updatedAt: timestamp,
-    rating: null, reflection: '', nextChanges: '', improvementText: '', improvementSummary: ''
+    rating: null, reflection: '', nextChanges: '', reflectionFormatting: [], improvementText: '', improvementSummary: ''
   };
 }
 
@@ -63,7 +75,7 @@ export function aiExport(recipes, tags, exportedAt = new Date().toISOString()) {
       title: recipe.title, recipeText: recipe.recipeText, rating: recipe.rating,
       tags: recipe.tagIds.map(id => tags.find(tag => tag.id === id)?.name).filter(Boolean),
       notes: recipe.notes, genre: recipe.genre || '',
-      reflection: recipe.reflection || '', nextChanges: recipe.nextChanges || '', version: recipeVersion(recipe)
+      reflection: reflectionText(recipe), nextChanges: '', version: recipeVersion(recipe)
     }))
   };
 }
@@ -84,15 +96,25 @@ const validGenre = value => typeof value === 'string' && value === value.trim() 
 const validRating = value => value === null || (Number.isInteger(value) && value >= 1 && value <= 10);
 const optionalText = (value, keys) => keys.every(key => value[key] === undefined || typeof value[key] === 'string');
 
+function validReflectionFormatting(recipe) {
+  const runs = recipe.reflectionFormatting;
+  return runs === undefined || (Array.isArray(runs) && (
+    !runs.length || (runs.every(run => record(run) && typeof run.text === 'string' && !!run.text &&
+      typeof run.strike === 'boolean' && typeof run.large === 'boolean' && ['', 'red', 'blue'].includes(run.color)) &&
+    runs.map(run => run.text).join('') === reflectionText(recipe))
+  ));
+}
+
 function validVersions(recipe) {
   if (!optionalText(recipe, ['reflection', 'nextChanges', 'improvementText', 'improvementSummary', 'versionSummary'])) return false;
+  if (!validReflectionFormatting(recipe)) return false;
   if (recipe.versionCreatedAt !== undefined && !validDate(recipe.versionCreatedAt)) return false;
   const version = recipe.version === undefined ? 1 : recipe.version, versions = recipe.versions === undefined ? [] : recipe.versions;
   if (!Number.isSafeInteger(version) || version < 1 || !Array.isArray(versions) || versions.length !== version - 1) return false;
   return versions.every((entry, index) => record(entry) && entry.version === index + 1 &&
     typeof entry.recipeText === 'string' && !!entry.recipeText.trim() &&
     ['notes', 'reflection', 'nextChanges', 'summary'].every(key => typeof entry[key] === 'string') &&
-    validRating(entry.rating) && validGenre(entry.genre) && validDate(entry.savedAt) && validDate(entry.updatedAt));
+    validReflectionFormatting(entry) && validRating(entry.rating) && validGenre(entry.genre) && validDate(entry.savedAt) && validDate(entry.updatedAt));
 }
 
 export function validateBackup(data) {
