@@ -1,6 +1,7 @@
 import {initCloud} from './cloud-ui.mjs';
+import {renderReflection, wireReflection} from './reflection-editor.mjs';
 import {initDraftInbox} from './draft-inbox.mjs';
-import {titleOf, filterRecipes, questionText, improvementPrompt, recipeVersion, createRecipeVersion, aiExport, backupExport, validateBackup, DEFAULT_GENRES} from './model.mjs';
+import {titleOf, filterRecipes, questionText, improvementPrompt, recipeVersion, createRecipeVersion, aiExport, backupExport, validateBackup, reflectionText, DEFAULT_GENRES} from './model.mjs';
 import {all, putRecipe, putRecipeVersion, removeRecipe, putTag, removeTagEverywhere, putGenreSettings, removeGenreEverywhere, replaceAll} from './db.mjs';
 
 const $ = id => document.getElementById(id);
@@ -112,8 +113,7 @@ function renderHome() {
 function renderEditor() {
   $('recipeText').value = active.recipeText;
   $('notes').value = active.notes;
-  $('reflection').value = active.reflection || '';
-  $('nextChanges').value = active.nextChanges || '';
+  renderReflection($('reflection'), active);
   $('recipeVersion').textContent = '第' + recipeVersion(active) + '版・最新版';
   $('versionSummary').textContent = active.versionSummary || '';
   $('versionHistoryCount').textContent = (active.versions?.length || 0) + ' 件';
@@ -165,11 +165,8 @@ function openCookingMode() {
   const notes = (active.notes || '').trim();
   $('cookingNotesText').textContent = notes;
   $('cookingNotes').hidden = !notes;
-  for (const [key, prefix] of [['reflection', 'cookingReflection'], ['nextChanges', 'cookingNextChanges']]) {
-    const value = (active[key] || '').trim();
-    $(prefix + 'Text').textContent = value;
-    $(prefix).hidden = !value;
-  }
+  renderReflection($('cookingReflectionText'), active);
+  $('cookingReflection').hidden = !reflectionText(active).trim();
   if (!$('cookingDialog').open) $('cookingDialog').showModal();
 }
 function renderVersionHistory() {
@@ -179,9 +176,14 @@ function renderVersionHistory() {
     const entry = element('details', 'version-entry');
     entry.append(element('summary', '', '第' + version.version + '版 · ' + date(version.savedAt) + ' · ' + version.summary));
     entry.append(element('p', 'help', 'この版の最終更新 ' + date(version.updatedAt) + ' / 評価 ' + (version.rating === null ? '未評価' : version.rating + ' / 10')));
-    for (const [label, value] of [['レシピ本文', version.recipeText], ['備考', version.notes], ['前回の反省点', version.reflection], ['次回変更したいこと', version.nextChanges]]) {
+    for (const [label, value] of [['レシピ本文', version.recipeText], ['備考', version.notes]]) {
       if (!value) continue;
       entry.append(element('h3', 'field-heading', label), element('div', 'version-text', value));
+    }
+    if (reflectionText(version).trim()) {
+      const memo = element('div', 'version-text');
+      renderReflection(memo, version);
+      entry.append(element('h3', 'field-heading', '前回感じたこと'), memo);
     }
     const restore = element('button', 'button outline full', 'この本文で新しい版を作る'); restore.type = 'button';
     restore.addEventListener('click', async () => {
@@ -244,7 +246,7 @@ async function persist() {
   saveQueue = saveQueue.catch(() => {}).then(async () => {
     if (currentRevision <= savedRevision) return;
     const previous = recipes.find(item => item.id === snapshot.id);
-    if (previous && ['recipeText', 'notes', 'rating'].every(k => previous[k] === snapshot[k]) && ['reflection', 'nextChanges', 'improvementText', 'improvementSummary'].every(k => (previous[k] || '') === (snapshot[k] || '')) && JSON.stringify(previous.tagIds) === JSON.stringify(snapshot.tagIds) && (previous.genre || '') === (snapshot.genre || '')) {
+    if (previous && ['recipeText', 'notes', 'rating'].every(k => previous[k] === snapshot[k]) && ['reflection', 'nextChanges', 'improvementText', 'improvementSummary'].every(k => (previous[k] || '') === (snapshot[k] || '')) && JSON.stringify(previous.reflectionFormatting || []) === JSON.stringify(snapshot.reflectionFormatting || []) && JSON.stringify(previous.tagIds) === JSON.stringify(snapshot.tagIds) && (previous.genre || '') === (snapshot.genre || '')) {
       savedRevision = currentRevision; if (revision === currentRevision) status('保存済み'); return;
     }
     await putRecipe(snapshot);
@@ -431,7 +433,14 @@ function wire() {
   $('openCookingMode').addEventListener('click', async () => { if (await flush()) openCookingMode(); });
   $('closeCookingMode').addEventListener('click', () => $('cookingDialog').close());
   $('notes').addEventListener('input', event => { active.notes = event.target.value; changed(); });
-  for (const key of ['reflection', 'nextChanges', 'improvementText', 'improvementSummary']) {
+  wireReflection($('reflection'), $('reflectionTools'), (text, formatting) => {
+    if (!active) return;
+    active.reflection = text;
+    active.nextChanges = '';
+    active.reflectionFormatting = formatting;
+    changed();
+  }, () => toast('書式を変えたい文字を選択してください'));
+  for (const key of ['improvementText', 'improvementSummary']) {
     $(key).addEventListener('input', event => { active[key] = event.target.value; changed(); $('improvementError').textContent = ''; });
   }
   $('openImprovement').addEventListener('click', () => { $('improvementError').textContent = ''; openImprovement(); });
