@@ -22,7 +22,7 @@ test('改良は平文と旧版の振り返りを完全に残し、復元も履�
   assert.equal(second.versions[0].recipeText,recipe.recipeText);
   assert.equal(second.versions[0].reflection,recipe.reflection);assert.equal(second.versions[0].nextChanges,recipe.nextChanges);
   assert.equal(second.versions[0].rating,6);assert.equal(second.rating,null);
-  assert.equal(second.reflection,'');assert.equal(second.nextChanges,'');assert.equal(second.notes,recipe.notes);
+  assert.equal(second.reflection,'');assert.equal(second.nextChanges,'');assert.equal(second.notes,'');assert.equal(second.versions[0].notes,recipe.notes);
   const third=createRecipeVersion(second,second.versions[0].recipeText,'第1版に戻す');
   assert.equal(third.version,3);assert.equal(third.versions.length,2);assert.equal(third.versions[1].recipeText,improved);
   assert.equal(third.recipeText,recipe.recipeText);
@@ -34,7 +34,7 @@ test('AIへの平文・JSON出力と検索に反省点と次回の希望を含�
   assert.ok(prompt.startsWith(recipe.recipeText));
   assert.match(prompt,/【前回感じたこと】\n味が濃い\nなすが硬い\n\n醤油/);
   assert.match(prompt,/平文の全文/);assert.match(questionText(recipe,[]),/なすを先にレンジ加熱/);
-  assert.equal(aiExport([recipe],[]).recipes[0].reflection,recipe.reflection+'\n\n'+recipe.nextChanges);
+  assert.equal(aiExport([recipe],[]).recipes[0].reflection,recipe.reflection+'\n\n'+recipe.nextChanges+'\n\n'+recipe.notes);
   assert.equal(aiExport([recipe],[]).recipes[0].nextChanges,'');
   assert.equal(filterRecipes([recipe],{keyword:'先にレンジ'}).length,1);
 });
@@ -42,7 +42,9 @@ test('AIへの平文・JSON出力と検索に反省点と次回の希望を含�
 test('旧形式を受け入れ、履歴と編集中の改良案をクラウド・JSONの往復で保持し、壊れた履歴は拒否する',async()=>{
   const old=initial();delete old.reflection;delete old.nextChanges;
   assert.equal(validateBackup(backupExport([old],[],settings)).recipes[0].version,undefined);
-  const recipe={...createRecipeVersion(initial(),improved),improvementText:'次の改良案\n途中',improvementSummary:'次の試作'};
+  const previous = initial();
+  previous.reflectionFormatting = [{text: previous.reflection+'\n\n'+previous.nextChanges,strike:false,large:true,color:'blue'}];
+  const recipe={...createRecipeVersion(previous,improved),improvementText:'次の改良案\n途中',improvementSummary:'次の試作'};
   const data=backupExport([recipe],[],settings);
   assert.deepEqual(validateBackup(JSON.parse(JSON.stringify(data))).recipes[0],recipe);
   const snapshot={format:'recipe-deck.snapshot',schema_version:1,revision:4,data};
@@ -84,7 +86,8 @@ test('実画面でメモ表示・コピー・貼り付け途中の保持・改�
   document.querySelector('.recipe-card').click();
   assert.equal($('recipeVersion').textContent,'第1版・最新版');
   $('openCookingMode').click();await until(()=>$('cookingDialog').open);
-  const combined = initial().reflection+'\n\n'+initial().nextChanges;
+  const combined = initial().reflection+'\n\n'+initial().nextChanges+'\n\n'+initial().notes;
+  assert.equal($('notes'),null);
   assert.equal($('reflection').textContent,combined);
   assert.equal($('cookingReflectionText').textContent,combined);
   assert.equal($('cookingReflection').hidden,false);$('closeCookingMode').click();
@@ -101,7 +104,10 @@ test('実画面でメモ表示・コピー・貼り付け途中の保持・改�
   assert.equal($('reflection').querySelector('.reflection-strike'),null);
   $('reflectionTools').querySelector('[data-format=strike]').click();
   await until(async()=>(await all('recipes'))[0].reflectionFormatting?.[0].strike);
-  assert.equal((await all('recipes'))[0].nextChanges,'');
+  const migrated = (await all('recipes'))[0];
+  assert.equal(migrated.nextChanges,'');
+  assert.equal(migrated.notes,'');
+  assert.equal(migrated.reflection,combined);
   $('openCookingMode').click();await until(()=>$('cookingDialog').open);
   assert.equal($('cookingReflectionText').querySelector('.reflection-strike.reflection-large.reflection-red').textContent,'味が濃い');
   $('closeCookingMode').click();
@@ -116,7 +122,7 @@ test('実画面でメモ表示・コピー・貼り付け途中の保持・改�
   $('saveImprovement').click();await until(()=>$('recipeVersion').textContent==='第2版・最新版');
   let saved=(await all('recipes'))[0];assert.equal(saved.versions[0].recipeText,initial().recipeText);assert.equal(saved.recipeText,improved);
   assert.equal($('recipeText').value,improved);assert.equal($('reflection').textContent,'');
-  assert.equal($('versionHistoryList').querySelector('.reflection-strike').textContent,'味が濃い');assert.match($('versionHistoryList').textContent,/醤油を大さじ1/);
+  assert.equal($('versionHistoryList').querySelector('.reflection-strike').textContent,'味が濃い');assert.match($('versionHistoryList').textContent,/醤油を大さじ1/);assert.match($('versionHistoryList').textContent,/家族の感想/);
   $('openCookingMode').click();await until(()=>$('cookingDialog').open);assert.equal($('cookingReflection').hidden,true);assert.match($('cookingBody').textContent,/大さじ1/);$('closeCookingMode').click();
   document.querySelector('.version-entry button').click();await until(()=>$('improvementDialog').open);
   assert.equal($('improvementText').value,initial().recipeText.replace(/\r\n/g,'\n'));

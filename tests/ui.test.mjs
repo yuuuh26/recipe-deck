@@ -34,7 +34,7 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
   assert.equal(document.getElementById('cloudLoginForm').hidden,true);assert.equal(document.getElementById('cloudConnected').hidden,false);
   // One-character note stays pending until leaving the editor.
   document.querySelector('[data-page="home"]').click();document.querySelector('.recipe-card').click();
-  const notes=document.getElementById('notes');notes.value='塩';notes.dispatchEvent(new dom.window.Event('input'));
+  const reflection=document.getElementById('reflection');reflection.textContent='塩';reflection.dispatchEvent(new dom.window.Event('input'));
   await tick(600);assert.equal(sent.length,1);assert.match(document.getElementById('cloudState').textContent,/1\/10文字/);
   document.getElementById('brandHome').click();
   for(let i=0;i<100 && sent.length<2;i++)await tick(10);

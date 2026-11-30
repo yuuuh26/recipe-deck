@@ -9,7 +9,7 @@ const settingsDefaults = {lastBackupRecipeCount: 0, lastBackupAt: null, createdS
 let recipes = [], tags = [], settings = {...settingsDefaults};
 let active = null, page = 'home', revision = 0, savedRevision = 0, timer, cloud, editorChanged = false;
 let saveQueue = Promise.resolve(), toastTimer, outputTags = new Set(), homeTags = new Set();
-const NOTES_SUMMARY_PROMPT = 'この料理について、ここまで私がした質問と、それぞれの回答を、次回作るときに活用できるよう簡潔にまとめて、備考欄へそのままコピペできる形で出力して。';
+const NOTES_SUMMARY_PROMPT = 'この料理について、ここまで私がした質問と、それぞれの回答を、次回作るときに活用できるよう簡潔にまとめて、「前回感じたこと」欄へそのままコピペできる形で出力して。';
 const date = value => value ? new Date(value).toLocaleDateString('ja-JP') : 'なし';
 const now = () => new Date().toISOString();
 const id = prefix => prefix + '_' + crypto.randomUUID();
@@ -112,7 +112,6 @@ function renderHome() {
 }
 function renderEditor() {
   $('recipeText').value = active.recipeText;
-  $('notes').value = active.notes;
   renderReflection($('reflection'), active);
   $('recipeVersion').textContent = '第' + recipeVersion(active) + '版・最新版';
   $('versionSummary').textContent = active.versionSummary || '';
@@ -162,9 +161,6 @@ function openCookingMode() {
   const body = titleIndex >= 0 ? lines.slice(titleIndex + 1).join('\n').replace(/^\s*\n/, '') : '';
   $('cookingTitle').textContent = title;
   $('cookingBody').textContent = body;
-  const notes = (active.notes || '').trim();
-  $('cookingNotesText').textContent = notes;
-  $('cookingNotes').hidden = !notes;
   renderReflection($('cookingReflectionText'), active);
   $('cookingReflection').hidden = !reflectionText(active).trim();
   if (!$('cookingDialog').open) $('cookingDialog').showModal();
@@ -176,10 +172,7 @@ function renderVersionHistory() {
     const entry = element('details', 'version-entry');
     entry.append(element('summary', '', '第' + version.version + '版 · ' + date(version.savedAt) + ' · ' + version.summary));
     entry.append(element('p', 'help', 'この版の最終更新 ' + date(version.updatedAt) + ' / 評価 ' + (version.rating === null ? '未評価' : version.rating + ' / 10')));
-    for (const [label, value] of [['レシピ本文', version.recipeText], ['備考', version.notes]]) {
-      if (!value) continue;
-      entry.append(element('h3', 'field-heading', label), element('div', 'version-text', value));
-    }
+    entry.append(element('h3', 'field-heading', 'レシピ本文'), element('div', 'version-text', version.recipeText));
     if (reflectionText(version).trim()) {
       const memo = element('div', 'version-text');
       renderReflection(memo, version);
@@ -432,10 +425,10 @@ function wire() {
   $('recipeText').addEventListener('input', event => { active.recipeText = event.target.value; $('editorTitle').textContent = titleOf(active.recipeText); changed(); });
   $('openCookingMode').addEventListener('click', async () => { if (await flush()) openCookingMode(); });
   $('closeCookingMode').addEventListener('click', () => $('cookingDialog').close());
-  $('notes').addEventListener('input', event => { active.notes = event.target.value; changed(); });
   wireReflection($('reflection'), $('reflectionTools'), (text, formatting) => {
     if (!active) return;
     active.reflection = text;
+    active.notes = '';
     active.nextChanges = '';
     active.reflectionFormatting = formatting;
     changed();
