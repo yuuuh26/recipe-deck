@@ -66,7 +66,7 @@ export async function write(stores, callback, {expectedRevision, recovery, recip
         meta.textChanges ??= 0; meta.acknowledgedTextChanges ??= 0;
         meta.revision++; meta.lastEditAt = Date.now();
         if (recipe) {
-          for (const key of ['recipeText', 'notes', 'improvementText', 'improvementSummary']) meta.textChanges += changedCharacters(previous?.[key], recipe[key]);
+          for (const key of ['recipeText', 'improvementText', 'improvementSummary']) meta.textChanges += changedCharacters(previous?.[key], recipe[key]);
           const reflectionChanges = changedCharacters(reflectionText(previous || {}), reflectionText(recipe));
           meta.textChanges += reflectionChanges;
           if (!reflectionChanges && JSON.stringify(previous?.reflectionFormatting || []) !== JSON.stringify(recipe.reflectionFormatting || [])) meta.immediateRevision = meta.revision;

@@ -1,13 +1,16 @@
 export const SCHEMA_VERSION = 1;
-export const APP_VERSION = 'v1.7.0';
+export const APP_VERSION = 'v1.7.1';
 export const DEFAULT_GENRES = ['鍋', '炒め物', 'パスタ'];
 export const titleOf = text => String(text).split(/\r?\n/).map(line => line.trim()).find(Boolean) || '無題のレシピ';
-export const reflectionText = recipe => [recipe.reflection, recipe.nextChanges].filter(Boolean).join('\n\n');
+const savedReflectionText = recipe => [recipe.reflection, recipe.nextChanges].filter(Boolean).join('\n\n');
+export const reflectionText = recipe => [savedReflectionText(recipe), recipe.notes].filter(Boolean).join('\n\n');
+
 export function reflectionRuns(recipe) {
-  const text = reflectionText(recipe);
-  return recipe.reflectionFormatting?.length
+  const text = savedReflectionText(recipe);
+  const runs = recipe.reflectionFormatting?.length
     ? recipe.reflectionFormatting
     : text ? [{text}] : [];
+  return recipe.notes ? [...runs, {text: (text ? '\n\n' : '') + recipe.notes}] : runs;
 }
 
 export const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.id.localeCompare(b.id);
@@ -15,7 +18,7 @@ export const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.i
 export function filterRecipes(recipes, {keyword = '', minimum = 0, tagIds = [], genre = null} = {}) {
   const query = keyword.trim().toLocaleLowerCase();
   return recipes.filter(recipe =>
-    (!query || [recipe.title, recipe.recipeText, recipe.notes, reflectionText(recipe)].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
+    (!query || [recipe.title, recipe.recipeText, reflectionText(recipe)].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
     (!minimum || (recipe.rating !== null && recipe.rating >= Number(minimum))) &&
     tagIds.every(id => recipe.tagIds.includes(id)) &&
     (genre === null || (recipe.genre || '') === genre)
@@ -28,7 +31,6 @@ function recipeContext(recipe, tags) {
   const names = recipe.tagIds.map(id => tags.find(tag => tag.id === id)?.name).filter(Boolean);
   if (names.length) output += '\n\n【タグ】\n' + names.join(' / ');
   if (recipe.genre) output += '\n\n【ジャンル】\n' + recipe.genre;
-  if (recipe.notes) output += '\n\n【備考】\n' + recipe.notes;
   const reflection = reflectionRuns(recipe);
   if (reflection.length) {
     output += '\n\n【前回感じたこと】\n' + reflection.map(run => run.strike ? '~~' + run.text + '~~' : run.text).join('');
@@ -63,7 +65,7 @@ export function createRecipeVersion(recipe, recipeText, summary = '', timestamp 
     versions: [...structuredClone(recipe.versions || []), versionSnapshot(recipe)],
     version: recipeVersion(recipe) + 1, versionCreatedAt: timestamp,
     versionSummary: summary.trim() || 'レシピを改良', updatedAt: timestamp,
-    rating: null, reflection: '', nextChanges: '', reflectionFormatting: [], improvementText: '', improvementSummary: ''
+    rating: null, notes: '', reflection: '', nextChanges: '', reflectionFormatting: [], improvementText: '', improvementSummary: ''
   };
 }
 
@@ -74,7 +76,7 @@ export function aiExport(recipes, tags, exportedAt = new Date().toISOString()) {
     recipes: recipes.map(recipe => ({
       title: recipe.title, recipeText: recipe.recipeText, rating: recipe.rating,
       tags: recipe.tagIds.map(id => tags.find(tag => tag.id === id)?.name).filter(Boolean),
-      notes: recipe.notes, genre: recipe.genre || '',
+      notes: '', genre: recipe.genre || '',
       reflection: reflectionText(recipe), nextChanges: '', version: recipeVersion(recipe)
     }))
   };
@@ -101,7 +103,7 @@ function validReflectionFormatting(recipe) {
   return runs === undefined || (Array.isArray(runs) && (
     !runs.length || (runs.every(run => record(run) && typeof run.text === 'string' && !!run.text &&
       typeof run.strike === 'boolean' && typeof run.large === 'boolean' && ['', 'red', 'blue'].includes(run.color)) &&
-    runs.map(run => run.text).join('') === reflectionText(recipe))
+    runs.map(run => run.text).join('') === savedReflectionText(recipe))
   ));
 }
 

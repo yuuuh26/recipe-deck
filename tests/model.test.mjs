@@ -28,7 +28,8 @@ test('AI output and question text preserve newlines, notes and tag names', () =>
   assert.deepEqual(data.recipes[0].tags, ['時短','妻好評']);
   const question = questionText(recipes[0],tags);
   assert.ok(question.startsWith(recipes[0].recipeText + '\n\n'));
-  assert.match(question, /【備考】\n妻に好評/);
+  assert.equal(data.recipes[0].reflection, recipes[0].notes);
+  assert.match(question, /【前回感じたこと】\n妻に好評/);
   assert.ok(question.endsWith('以上のレシピについて質問があるので、答えてください。'));
 });
 test('backup round trip includes independent tag masters and settings', () => {
