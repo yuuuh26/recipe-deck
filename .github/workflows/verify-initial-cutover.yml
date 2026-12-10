@@ -1,0 +1,25 @@
+name: Verify initial production cutover
+on:
+  push:
+    branches:
+      - verify/recipe-deck-initial-cutover
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ec379164ff9635254ec2ba5d645cbfd6c5c28924
+          persist-credentials: false
+      - name: Compare public production files to the staged commit
+        run: |
+          for file in index.html service-worker.js; do
+            curl --fail --silent --show-error --retry 3 --max-time 30 --compressed "https://recipe-deck-backups.dengana-10011212.workers.dev/$file?ci=$GITHUB_SHA" -o "$RUNNER_TEMP/recipe-deck-$file"
+            cmp "$file" "$RUNNER_TEMP/recipe-deck-$file"
+          done
+          echo 'Both public production files match the staged commit.'
