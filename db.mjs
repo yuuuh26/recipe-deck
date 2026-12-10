@@ -124,7 +124,15 @@ export const removeGenreEverywhere = (genre, recipes, settings, updatedAt) => wr
   tx.objectStore('settings').put({key: 'main', ...settings});
   for (const recipe of recipes) if (recipe.genre === genre) tx.objectStore('recipes').put({...recipe, genre: '', updatedAt});
 });
-export const removeRecipe = id => write(['recipes'], tx => tx.objectStore('recipes').delete(id));
+export const removeRecipes = ids => {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return Promise.resolve();
+  return write(['recipes'], tx => {
+    const store = tx.objectStore('recipes');
+    for (const id of unique) store.delete(id);
+  });
+};
+export const removeRecipe = id => removeRecipes([id]);
 export const putTag = tag => write(['tags'], tx => tx.objectStore('tags').put(tag));
 export const removeTagEverywhere = (id, recipes, updatedAt) => write(['tags', 'recipes'], tx => {
   tx.objectStore('tags').delete(id);
