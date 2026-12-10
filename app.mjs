@@ -2,13 +2,15 @@ import {initCloud} from './cloud-ui.mjs';
 import {renderReflection, wireReflection} from './reflection-editor.mjs';
 import {initDraftInbox} from './draft-inbox.mjs';
 import {titleOf, filterRecipes, questionText, improvementPrompt, recipeVersion, createRecipeVersion, aiExport, backupExport, validateBackup, reflectionText, DEFAULT_GENRES} from './model.mjs';
-import {all, putRecipe, putRecipeVersion, removeRecipe, putTag, removeTagEverywhere, putGenreSettings, removeGenreEverywhere, replaceAll} from './db.mjs';
+import {all, putRecipe, putRecipeVersion, removeRecipe, removeRecipes, putTag, removeTagEverywhere, putGenreSettings, removeGenreEverywhere, replaceAll} from './db.mjs';
 
 const $ = id => document.getElementById(id);
 const settingsDefaults = {lastBackupRecipeCount: 0, lastBackupAt: null, createdSinceBackup: 0};
 let recipes = [], tags = [], settings = {...settingsDefaults};
 let active = null, page = 'home', revision = 0, savedRevision = 0, timer, cloud, editorChanged = false;
 let saveQueue = Promise.resolve(), toastTimer, outputTags = new Set(), homeTags = new Set();
+let bulkMode = false, bulkBusy = false;
+const bulkIds = new Set();
 const NOTES_SUMMARY_PROMPT = 'この料理について、ここまで私がした質問と、それぞれの回答を、次回作るときに活用できるよう簡潔にまとめて、「前回感じたこと」欄へそのままコピペできる形で出力して。';
 const date = value => value ? new Date(value).toLocaleDateString('ja-JP') : 'なし';
 const now = () => new Date().toISOString();
@@ -48,6 +50,7 @@ function clearHomeSearch() {
   $('keyword').value = ''; $('minimum').value = '0'; $('filterGenre').value = 'all'; homeTags.clear(); renderHome();
 }
 function showPage(next) {
+  if (next !== 'home') { bulkMode = false; bulkIds.clear(); }
   page = next;
   document.querySelectorAll('.page').forEach(node => node.classList.toggle('active', node.id === next));
   document.querySelectorAll('.bottom-nav button').forEach(node => node.classList.toggle('selected', node.dataset.page === next || (next === 'editor' && node.dataset.page === 'home')));
@@ -57,6 +60,7 @@ function showPage(next) {
   scrollTo({top: 0, behavior: 'instant'});
 }
 async function navigate(next) {
+  if (bulkBusy) return;
   if (page === 'editor' && next !== 'editor') {
     const okay = await flush();
     if (!okay) return;
@@ -80,9 +84,48 @@ function renderChips(container, selected, onToggle, limit = null) {
     container.append(button);
   }
 }
+function renderBulkControls(found = filterRecipes(recipes, homeFilter())) {
+  $('bulkToggle').textContent = bulkMode ? '選択を終了' : '複数選択';
+  $('bulkToggle').setAttribute('aria-pressed', String(bulkMode));
+  $('bulkToggle').disabled = bulkBusy || (!bulkMode && !found.length);
+  $('bulkToolbar').hidden = !bulkMode;
+  $('bulkCount').textContent = bulkIds.size + ' 件選択';
+  $('bulkAll').textContent = found.length && found.every(r => bulkIds.has(r.id)) ? '選択をすべて解除' : '表示中を全選択';
+  $('bulkAll').disabled = bulkBusy || !found.length;
+  $('bulkDelete').disabled = bulkBusy || !bulkIds.size;
+  $('addRecipe').disabled = bulkBusy;
+}
+function markBulkCard(card, recipeId) {
+  const selected = bulkIds.has(recipeId);
+  card.classList.toggle('bulk-selected', selected);
+  card.setAttribute('aria-pressed', String(selected));
+  card.querySelector('.bulk-check').textContent = selected ? '✓' : '';
+}
+async function deleteSelectedRecipes() {
+  if (!bulkMode || bulkBusy || !bulkIds.size) return;
+  const ids = [...bulkIds];
+  const selected = new Set(ids);
+  const titles = recipes.filter(r => selected.has(r.id)).map(r => r.title);
+  const preview = titles.slice(0, 8).join('\n') + (titles.length > 8 ? '\nほか ' + (titles.length - 8) + ' 件' : '');
+  if (!confirm(ids.length + ' 件のレシピを削除しますか？\n本文・改良履歴も削除されます。\n\n' + preview)) return;
+  bulkBusy = true; renderHome();
+  try {
+    await removeRecipes(ids);
+    recipes = recipes.filter(r => !selected.has(r.id));
+    bulkIds.clear(); bulkMode = false;
+    toast(ids.length + ' 件のレシピを削除しました');
+  } catch {
+    toast('削除できませんでした。選択したレシピは保持されています');
+  } finally {
+    bulkBusy = false; renderHome();
+  }
+}
 function renderHome() {
   renderGenreSelect($('filterGenre'), true);
   const found = filterRecipes(recipes, homeFilter());
+  const visible = new Set(found.map(r => r.id));
+  if (!bulkBusy) for (const recipeId of bulkIds) if (!visible.has(recipeId)) bulkIds.delete(recipeId);
+  renderBulkControls(found);
   $('resultCount').textContent = found.length + ' 件';
   const filter = homeFilter(), conditions = [];
   if (filter.keyword.trim()) conditions.push('「' + filter.keyword.trim() + '」');
@@ -107,7 +150,20 @@ function renderHome() {
       if (tag) meta.append(element('span', 'mini-chip', tag.name));
     }
     meta.append(element('span', 'updated', '更新 ' + date(recipe.updatedAt)));
-    card.append(meta); card.addEventListener('click', () => openRecipe(recipe)); list.append(card);
+    card.append(meta);
+    if (bulkMode) {
+      card.classList.add('bulk-card');
+      const check = element('span', 'bulk-check', '');
+      check.setAttribute('aria-hidden', 'true');
+      card.prepend(check); markBulkCard(card, recipe.id);
+      card.disabled = bulkBusy;
+      card.addEventListener('click', () => {
+        if (bulkBusy) return;
+        bulkIds.has(recipe.id) ? bulkIds.delete(recipe.id) : bulkIds.add(recipe.id);
+        markBulkCard(card, recipe.id); renderBulkControls();
+      });
+    } else card.addEventListener('click', () => openRecipe(recipe));
+    list.append(card);
   }
 }
 function renderEditor() {
@@ -145,6 +201,7 @@ function renderEditorControls() {
   $('tagCounter').textContent = active.tagIds.length + ' / 3';
 }
 function openRecipe(recipe = null) {
+  if (bulkBusy) return;
   active = recipe ? structuredClone(recipe) : {
     id: id('recipe'), title: '無題のレシピ', recipeText: '', rating: null,
     tagIds: [], genre: '', notes: '', createdAt: now(), updatedAt: now()
@@ -413,6 +470,18 @@ function wire() {
   $('settingsShortcut').addEventListener('click', () => navigate('settings'));
   $('brandHome').addEventListener('click', () => navigate('home'));
   $('addRecipe').addEventListener('click', () => openRecipe());
+  $('bulkToggle').addEventListener('click', () => {
+    if (bulkBusy) return;
+    bulkMode = !bulkMode; bulkIds.clear(); renderHome();
+  });
+  $('bulkAll').addEventListener('click', () => {
+    if (!bulkMode || bulkBusy) return;
+    const found = filterRecipes(recipes, homeFilter());
+    if (found.every(r => bulkIds.has(r.id))) bulkIds.clear();
+    else for (const r of found) bulkIds.add(r.id);
+    renderHome();
+  });
+  $('bulkDelete').addEventListener('click', deleteSelectedRecipes);
   $('backHome').addEventListener('click', () => navigate('home'));
   $('backHomeBottom').addEventListener('click', () => navigate('home'));
   $('keyword').addEventListener('input', renderHome);
@@ -492,16 +561,17 @@ async function init() {
     settings = {...settingsDefaults, ...(await all('settings')).find(item => item.key === 'main')};
     showPage('home'); storageStatus();
     cloud = await initCloud({flush, toast, download: downloadJson, restored: async data => {
+      bulkMode = false; bulkIds.clear();
       recipes = data.recipes; tags = data.tags; settings = {...settingsDefaults, ...data.settings};
       clearHomeSearch(); outputTags.clear(); $('exportGenre').value = 'all'; active = null; showPage('home');
     }});
-    await initDraftInbox({toast,isIdle:()=>page==='home'&&!active,hasRecipe:recipeId=>recipes.some(r=>r.id===recipeId),received:items=>{
+    await initDraftInbox({toast,isIdle:()=>page==='home'&&!active&&!bulkMode&&!bulkBusy,hasRecipe:recipeId=>recipes.some(r=>r.id===recipeId),received:items=>{
       const added=new Map(items.map(r=>[r.id,r]));
       recipes=recipes.filter(r=>!added.has(r.id)).concat(items);
       if(page==='home')renderHome();
       void cloud?.flushPending();
     },open:recipe=>{
-      if(page==='home'&&!active)openRecipe(recipe);
+      if(page==='home'&&!active&&!bulkMode&&!bulkBusy)openRecipe(recipe);
     }});
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./service-worker.js').catch(() => {});
   } catch (error) {
