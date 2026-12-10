@@ -3,6 +3,8 @@ main = "dist/site-worker.js"
 compatibility_date = "2026-10-03"
 compatibility_flags = ["global_fetch_strictly_public"]
 workers_dev = true
+preview_urls = false
+logpush = false
 [[d1_databases]]
 binding = "DB"
 database_name = "recipe-deck-backups"

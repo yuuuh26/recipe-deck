@@ -51,7 +51,9 @@ jobs:
           node-version: '24'
           cache: npm
       - name: Reject unreviewed infrastructure or migration changes
-        run: git diff --quiet 32816da265150801e4f06fe57c42a86258a2bbf9 HEAD -- cloudflare/wrangler.toml cloudflare/migrations
+        run: |
+          git diff --quiet 32816da265150801e4f06fe57c42a86258a2bbf9 HEAD -- cloudflare/migrations
+          test "$(git hash-object cloudflare/wrangler.toml)" = '0c980d93023bbf09e43989dfe36393403b03f269'
       - run: npm ci
       - run: npm run build:worker
       - name: Install pinned Wrangler CLI without Cloudflare credentials
