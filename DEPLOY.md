@@ -24,3 +24,11 @@ Cloudflare管理画面のDeploymentsから、CIログに記録された以前の
 
 ## 初回本番照合（2026-12-11、利用者からの読み取り報告）
 明示設定は一致。プレビューURLとLogpushは無効のため、構成に false を明示。usage_model standard、Observability未設定、placement空、tags/tail consumersなし。Emailルーティング未確認。初回公開前にこれらの維持と未確認項目を管理者側で確認する。稼働中の旧版は20、version ID 14373a14-f30b-4acb-92a4-30c9d7eb3ca1（報告時点）。GitHub差分はCI・文書・検査テストだけで、稼働コードの同一性自体は未検証。初回publishオフの検査を行い、公開は別段階とする。
+
+## Script APIからの初回移行
+
+既存Workerの最終公開元がScript APIの場合、Wranglerは非対話の `--strict` 公開をアップロード前に停止することがある。通常公開の `--strict` は維持する。
+
+承認後、`main` の `Test and build` を `stage_candidate=true`・`publish=false` で実行する。照合済みの旧版が100%稼働し、本番URLとプレビュー無効の設定が一致する場合に限り、Wranglerで候補版をアップロードする。候補版ID、D1バインディング、認証用Secret名、互換性設定、および旧版が引き続き100%稼働していることをログで確認する。
+
+候補版のトラフィック切り替えは別途承認を得て、Cloudflareのデプロイ画面で候補版IDを指定して実施する。旧版IDを保存し、公開資産と実機動作を照合するまでは自動公開を有効にしない。

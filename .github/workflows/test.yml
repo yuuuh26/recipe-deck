@@ -8,6 +8,10 @@ on:
         description: 'Publish to existing production Worker (off = checks only)'
         type: boolean
         default: false
+      stage_candidate:
+        description: 'Upload the initial migration candidate without switching production traffic'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -17,6 +21,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
+      - name: Reject simultaneous candidate and publish requests
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_candidate && inputs.publish
+        run: |
+          echo 'Select either stage_candidate or publish.'
+          exit 1
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -30,7 +39,9 @@ jobs:
       - name: Validate pinned Wrangler deployment without credentials
         run: |
           npm install --prefix "$RUNNER_TEMP/recipe-deck-wrangler" --no-save --no-package-lock wrangler@4.172.1
-          "$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler" deploy --config cloudflare/wrangler.toml --dry-run --keep-vars --no-bundle
+          wrangler="$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler"
+          "$wrangler" deploy --config cloudflare/wrangler.toml --dry-run --keep-vars --no-bundle
+          "$wrangler" versions upload --config cloudflare/wrangler.toml --dry-run --keep-vars --no-bundle
 
   deploy:
     needs: test
@@ -70,15 +81,25 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: node cloudflare/check-production.mjs
+      - name: Upload and verify the initial candidate without switching traffic
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_candidate && !inputs.publish
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          export WRANGLER_OUTPUT_FILE_PATH="$(mktemp)"
+          node cloudflare/check-production.mjs --before-candidate
+          "$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler" versions upload --config cloudflare/wrangler.toml --keep-vars --no-bundle --message "$GITHUB_SHA"
+          node cloudflare/check-production.mjs --after-candidate "$WRANGLER_OUTPUT_FILE_PATH"
       - name: Publish only after explicit activation or manual publish
-        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.stage_candidate)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           "$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler" deploy --config cloudflare/wrangler.toml --keep-vars --no-bundle --strict --message "$GITHUB_SHA"
       - name: Verify published public assets (no private data)
-        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish && !inputs.stage_candidate)
         run: |
           for file in index.html service-worker.js; do
             curl --fail --silent --show-error --retry 3 --max-time 30 --compressed "https://recipe-deck-backups.dengana-10011212.workers.dev/$file?ci=$GITHUB_SHA" -o "$RUNNER_TEMP/recipe-deck-$file"
