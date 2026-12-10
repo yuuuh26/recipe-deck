@@ -74,6 +74,41 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
     await tick(20);
   }
   const captured=await cloudCapture();assert.equal(captured.meta.acknowledgedRevision,captured.meta.revision);
+  for (const title of ['削除候補A', '削除候補B']) {
+    document.getElementById('addRecipe').click();
+    text.value=title+'\n作り方'; text.dispatchEvent(new dom.window.Event('input'));
+    await tick(600); document.getElementById('backHome').click(); await tick(30);
+  }
+  const byId=id=>document.getElementById(id);
+  assert.equal(byId('bulkToolbar').hidden,true);
+  byId('bulkToggle').click();
+  assert.equal(byId('bulkToolbar').hidden,false);
+  assert.equal(byId('bulkDelete').disabled,true);
+  byId('bulkAll').click();
+  assert.equal(byId('bulkCount').textContent,'3 件選択');
+  keyword.value='削除候補'; keyword.dispatchEvent(new dom.window.Event('input'));
+  assert.equal(byId('bulkCount').textContent,'2 件選択');
+  globalThis.confirm=()=>false; byId('bulkDelete').click();
+  assert.equal((await cloudCapture()).recipes.length,3);
+  const beforeDelete=(await cloudCapture()).meta.revision;
+  globalThis.confirm=()=>true; byId('bulkDelete').click();
+  for(let i=0;i<100 && (await cloudCapture()).recipes.length!==1;i++)await tick(10);
+  const afterDelete=await cloudCapture();
+  assert.equal(afterDelete.recipes.length,1);
+  assert.equal(afterDelete.recipes[0].title,'鶏の照り焼き');
+  assert.equal(afterDelete.meta.revision,beforeDelete+1);
+  assert.equal(afterDelete.meta.immediateRevision,afterDelete.meta.revision);
+  await tick(30);
+  assert.equal(byId('bulkToolbar').hidden,true);
+  byId('clearSearch').click();
+  assert.equal(document.querySelectorAll('.recipe-card').length,1);
+  for(let i=0;i<400;i++) {
+    const c=await cloudCapture(); if(c.meta.acknowledgedRevision===c.meta.revision)break;
+    await tick(20);
+  }
+  const finalCapture=await cloudCapture();
+  assert.equal(finalCapture.meta.acknowledgedRevision,finalCapture.meta.revision);
+  assert.equal(JSON.parse(sent.at(-1).backup_json).data.recipes.length,1);
   await tick(30);
   dom.window.close();
 });
