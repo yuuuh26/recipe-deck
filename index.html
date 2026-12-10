@@ -36,6 +36,12 @@
           </div>
         </details>
         <div id="aiInboxBanner" class="panel ai-inbox" hidden><strong id="aiInboxCount"></strong><button id="aiOpenDraft" class="button outline" type="button">受信を再試行</button></div>
+        <div class="bulk-heading"><button id="bulkToggle" class="text-button" type="button" aria-pressed="false">複数選択</button></div>
+        <div id="bulkToolbar" class="bulk-toolbar" hidden>
+          <span id="bulkCount" class="count" aria-live="polite">0 件選択</span>
+          <button id="bulkAll" class="text-button" type="button">表示中を全選択</button>
+          <button id="bulkDelete" class="button danger" type="button" disabled>選択したレシピを削除</button>
+        </div>
         <div id="recipeList" class="recipe-list"></div>
       </section>
 
