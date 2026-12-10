@@ -87,3 +87,20 @@ main{padding:0 20px}.page{display:none}.page.active{display:block}.hero{border-r
 .reflection-blue{color:#275995}
 
 .reflection-summary{margin-top:4px;min-height:36px;font-size:12px}
+
+/* Bulk selection is opt-in; ordinary recipe cards are unchanged. */
+.bulk-heading{display:flex;justify-content:flex-end;margin:8px 0 0}
+.bulk-heading .text-button{padding:8px 10px;min-height:40px}
+.bulk-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 12px;background:#eef2e9;border:1px solid #cdd9c7;border-radius:12px}
+.bulk-toolbar[hidden]{display:none}
+.bulk-toolbar .button{margin:0 0 0 auto;min-height:40px;padding:9px 12px;font-size:13px}
+.bulk-toolbar button:disabled,.bulk-heading button:disabled{opacity:.45;cursor:default}
+.recipe-card.bulk-card{position:relative;padding-left:52px}
+.bulk-check{position:absolute;left:17px;top:20px;width:22px;height:22px;display:grid;place-items:center;border:1.5px solid #819580;border-radius:5px;font-weight:800;color:white}
+.recipe-card.bulk-selected{border-color:#345b42;background:#f1f6ee}
+.bulk-selected .bulk-check{background:#345b42;border-color:#345b42}
+
+.bulk-heading{justify-content:space-between}
+#trashPanel[hidden],#recipeList[hidden],#bulkToggle[hidden]{display:none}
+.trash-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e7e9df;padding:12px 0}
+.trash-row>div{min-width:0;overflow-wrap:anywhere}.trash-row p{margin:4px 0 0}.trash-row button{flex-shrink:0;min-height:40px;padding:8px 12px}

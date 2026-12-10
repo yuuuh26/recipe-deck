@@ -1,4 +1,4 @@
-import {reflectionText} from './model.mjs';
+import {reflectionText, isExpiredTrash} from './model.mjs';
 import {changedCharacters} from './cloud-policy.mjs';
 const NAME = 'recipe-deck';
 const VERSION = 3;
@@ -59,6 +59,7 @@ export async function write(stores, callback, {expectedRevision, recovery, recip
         meta.attempt = null;
       }
       const recordChange = previous => {
+        if (recipe && previous?.deletedAt && !recipe.deletedAt) { tx.abort(); return; }
         if (expectedRecipe && JSON.stringify(previous) !== JSON.stringify(expectedRecipe)) { tx.abort(); return; }
         if (recipe && previous && !expectedRecipe && ((previous.version ?? 1) !== (recipe.version ?? 1) || JSON.stringify(previous.versions || []) !== JSON.stringify(recipe.versions || []))) { tx.abort(); return; }
         // Existing unsent data from v1.3.0 must retain its original eligibility.
@@ -124,7 +125,42 @@ export const removeGenreEverywhere = (genre, recipes, settings, updatedAt) => wr
   tx.objectStore('settings').put({key: 'main', ...settings});
   for (const recipe of recipes) if (recipe.genre === genre) tx.objectStore('recipes').put({...recipe, genre: '', updatedAt});
 });
-export const removeRecipe = id => write(['recipes'], tx => tx.objectStore('recipes').delete(id));
+export const removeRecipes = ids => {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return Promise.resolve();
+  return write(['recipes'], tx => {
+    const store = tx.objectStore('recipes');
+    for (const id of unique) store.delete(id);
+  });
+};
+export const removeRecipe = id => removeRecipes([id]);
+// The same recipe store keeps the entire record and its history in backups.
+const changeTrash = (ids, transform) => {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return Promise.resolve();
+  return write(['recipes'], tx => {
+    const store = tx.objectStore('recipes');
+    for (const id of unique) {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        const recipe = request.result;
+        if (!recipe) return;
+        const next = transform(recipe);
+        if (next === null) store.delete(id);
+        else if (next !== recipe) store.put(next);
+      };
+    }
+  });
+};
+export const trashRecipes = (ids, deletedAt = new Date().toISOString()) =>
+  changeTrash(ids, recipe => recipe.deletedAt ? recipe : {...recipe, deletedAt});
+export const restoreTrashedRecipes = ids => changeTrash(ids, recipe => {
+  if (!recipe.deletedAt || isExpiredTrash(recipe)) return recipe;
+  const {deletedAt, ...rest} = recipe;
+  return rest;
+});
+export const purgeExpiredTrash = (ids, timestamp = Date.now()) =>
+  changeTrash(ids, recipe => isExpiredTrash(recipe, timestamp) ? null : recipe);
 export const putTag = tag => write(['tags'], tx => tx.objectStore('tags').put(tag));
 export const removeTagEverywhere = (id, recipes, updatedAt) => write(['tags', 'recipes'], tx => {
   tx.objectStore('tags').delete(id);

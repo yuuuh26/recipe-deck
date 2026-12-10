@@ -1,5 +1,7 @@
 export const SCHEMA_VERSION = 1;
-export const APP_VERSION = 'v1.7.1';
+export const APP_VERSION = 'v1.8.0';
+export const TRASH_MS = 30 * 24 * 60 * 60 * 1000;
+export const isExpiredTrash = (recipe, timestamp = Date.now()) => !!recipe.deletedAt && Date.parse(recipe.deletedAt) + TRASH_MS <= timestamp;
 export const DEFAULT_GENRES = ['鍋', '炒め物', 'パスタ'];
 export const titleOf = text => String(text).split(/\r?\n/).map(line => line.trim()).find(Boolean) || '無題のレシピ';
 const savedReflectionText = recipe => [recipe.reflection, recipe.nextChanges].filter(Boolean).join('\n\n');
@@ -18,7 +20,7 @@ export const byUpdated = (a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.i
 export function filterRecipes(recipes, {keyword = '', minimum = 0, tagIds = [], genre = null} = {}) {
   const query = keyword.trim().toLocaleLowerCase();
   return recipes.filter(recipe =>
-    (!query || [recipe.title, recipe.recipeText, reflectionText(recipe)].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
+    !recipe.deletedAt && (!query || [recipe.title, recipe.recipeText, reflectionText(recipe)].some(value => (value || '').toLocaleLowerCase().includes(query))) &&
     (!minimum || (recipe.rating !== null && recipe.rating >= Number(minimum))) &&
     tagIds.every(id => recipe.tagIds.includes(id)) &&
     (genre === null || (recipe.genre || '') === genre)
@@ -70,6 +72,7 @@ export function createRecipeVersion(recipe, recipeText, summary = '', timestamp 
 }
 
 export function aiExport(recipes, tags, exportedAt = new Date().toISOString()) {
+  recipes = recipes.filter(recipe => !recipe.deletedAt);
   return {
     schemaVersion: SCHEMA_VERSION, exportType: 'ai', exportedAt,
     recipeCount: recipes.length,
@@ -142,6 +145,7 @@ export function validateBackup(data) {
       new Set(recipe.tagIds).size !== recipe.tagIds.length ||
       recipe.tagIds.some(id => !tagIds.has(id)) ||
       (recipe.genre !== undefined && !validGenre(recipe.genre)) ||
+      (recipe.deletedAt !== undefined && !validDate(recipe.deletedAt)) ||
       !validDate(recipe.createdAt) || !validDate(recipe.updatedAt) || !validVersions(recipe)) fail('レシピまたは改良履歴・タグの関連が不正です');
     recipeIds.add(recipe.id);
   }
