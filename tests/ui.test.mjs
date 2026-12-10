@@ -122,7 +122,15 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
   await purgeExpiredTrash([restored.id, ...(await cloudCapture()).recipes.filter(r=>r.deletedAt).map(r=>r.id)]);
   assert.equal((await cloudCapture()).recipes.length,2);
   assert.equal((await cloudCapture()).recipes.filter(r=>r.deletedAt).length,1);
-  await tick(30);
+  // Allow the scheduled backup of restore and expiry to finish before closing the DOM.
+  for(let i=0;i<500;i++) {
+    const c=await cloudCapture(); if(c.meta.acknowledgedRevision===c.meta.revision)break;
+    await tick(20);
+  }
+  const cleanupCapture=await cloudCapture();
+  assert.equal(cleanupCapture.meta.acknowledgedRevision,cleanupCapture.meta.revision);
+  assert.equal(JSON.parse(sent.at(-1).backup_json).data.recipes.length,2);
+  await tick(100);
   dom.window.close();
 });
 test('サービスワーカーは認証やバックアップのGETをキャッシュに渡さない',async()=>{
