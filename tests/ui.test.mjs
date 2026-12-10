@@ -80,6 +80,9 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
     await tick(600); document.getElementById('backHome').click(); await tick(30);
   }
   const byId=id=>document.getElementById(id);
+  assert.ok(byId('recipeList').compareDocumentPosition(byId('trashToggle')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,'trash is below the recipe list');
+  assert.ok(byId('bulkToggle').compareDocumentPosition(byId('recipeList')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,'bulk selection stays above the list');
+  assert.ok(byId('trashToggle').compareDocumentPosition(byId('trashPanel')) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING,'trash panel follows its toggle');
   assert.equal(byId('bulkToolbar').hidden,true);
   byId('bulkToggle').click();
   assert.equal(byId('bulkToolbar').hidden,false);

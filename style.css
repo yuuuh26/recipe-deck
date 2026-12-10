@@ -104,3 +104,8 @@ main{padding:0 20px}.page{display:none}.page.active{display:block}.hero{border-r
 #trashPanel[hidden],#recipeList[hidden],#bulkToggle[hidden]{display:none}
 .trash-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #e7e9df;padding:12px 0}
 .trash-row>div{min-width:0;overflow-wrap:anywhere}.trash-row p{margin:4px 0 0}.trash-row button{flex-shrink:0;min-height:40px;padding:8px 12px}
+
+/* Keep bulk selection above the list; place trash access below it. */
+#home .bulk-heading:has(#bulkToggle){justify-content:flex-end}
+#home .bulk-heading:has(#trashToggle){justify-content:flex-end;margin-top:12px}
+#trashToggle{min-height:44px}
