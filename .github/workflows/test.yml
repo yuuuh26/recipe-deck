@@ -2,11 +2,24 @@ name: Test and build
 on:
   push:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish to existing production Worker (off = checks only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
@@ -14,3 +27,54 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build:worker
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: recipe-deck-production
+      cancel-in-progress: false
+    environment: recipe-deck-production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Reject unreviewed infrastructure or migration changes
+        run: git diff --quiet 32816da265150801e4f06fe57c42a86258a2bbf9 HEAD -- cloudflare/wrangler.toml cloudflare/migrations
+      - run: npm ci
+      - run: npm run build:worker
+      - name: Install pinned Wrangler CLI without Cloudflare credentials
+        run: npm install --prefix "$RUNNER_TEMP/recipe-deck-wrangler" --no-save --no-package-lock wrangler@4.172.1
+      - name: Dry-run the existing Worker configuration
+        run: '"$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler" deploy --config cloudflare/wrangler.toml --dry-run --keep-vars --no-bundle'
+      - name: Check current main before contacting production
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')" = "$GITHUB_SHA" || { echo "Stale commit; run again from current main."; exit 1; }
+      - name: Verify existing production bindings and settings (read-only)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: node cloudflare/check-production.mjs
+      - name: Publish only after explicit activation or manual publish
+        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          "$RUNNER_TEMP/recipe-deck-wrangler/node_modules/.bin/wrangler" deploy --config cloudflare/wrangler.toml --keep-vars --no-bundle --strict --message "$GITHUB_SHA"
+      - name: Verify published public assets (no private data)
+        if: (github.event_name == 'push' && vars.RECIPE_DECK_AUTO_DEPLOY == 'true') || (github.event_name == 'workflow_dispatch' && inputs.publish)
+        run: |
+          for file in index.html service-worker.js; do
+            curl --fail --silent --show-error --retry 3 --max-time 30 --compressed "https://recipe-deck-backups.dengana-10011212.workers.dev/$file?ci=$GITHUB_SHA" -o "$RUNNER_TEMP/recipe-deck-$file"
+            cmp "$file" "$RUNNER_TEMP/recipe-deck-$file"
+          done
