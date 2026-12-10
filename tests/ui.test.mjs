@@ -5,7 +5,7 @@ import {runInNewContext} from 'node:vm';
 import {JSDOM} from 'jsdom';
 import 'fake-indexeddb/auto';
 import {CLOUD_ORIGIN} from '../cloud-api.mjs';
-import {cloudCapture} from '../db.mjs';
+import {cloudCapture, trashRecipes, purgeExpiredTrash} from '../db.mjs';
 const tick = ms => new Promise(r=>setTimeout(r,ms));
 test('実際の編集画面は本文変更後だけ送信し、閲覧・検索・同じ評価では送らない',async()=>{
   const dom=new JSDOM(await readFile('index.html','utf8'),{url:CLOUD_ORIGIN+'/'});
@@ -92,10 +92,11 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
   assert.equal((await cloudCapture()).recipes.length,3);
   const beforeDelete=(await cloudCapture()).meta.revision;
   globalThis.confirm=()=>true; byId('bulkDelete').click();
-  for(let i=0;i<100 && (await cloudCapture()).recipes.length!==1;i++)await tick(10);
+  for(let i=0;i<100 && (await cloudCapture()).recipes.filter(r=>r.deletedAt).length!==2;i++)await tick(10);
   const afterDelete=await cloudCapture();
-  assert.equal(afterDelete.recipes.length,1);
-  assert.equal(afterDelete.recipes[0].title,'鶏の照り焼き');
+  assert.equal(afterDelete.recipes.length,3);
+  assert.equal(afterDelete.recipes.filter(r=>r.deletedAt).length,2);
+  assert.equal(afterDelete.recipes.find(r=>!r.deletedAt).title,'鶏の照り焼き');
   assert.equal(afterDelete.meta.revision,beforeDelete+1);
   assert.equal(afterDelete.meta.immediateRevision,afterDelete.meta.revision);
   await tick(30);
@@ -108,7 +109,19 @@ test('実際の編集画面は本文変更後だけ送信し、閲覧・検索�
   }
   const finalCapture=await cloudCapture();
   assert.equal(finalCapture.meta.acknowledgedRevision,finalCapture.meta.revision);
-  assert.equal(JSON.parse(sent.at(-1).backup_json).data.recipes.length,1);
+  assert.equal(JSON.parse(sent.at(-1).backup_json).data.recipes.filter(r=>r.deletedAt).length,2);
+  byId('trashToggle').click();
+  assert.equal(byId('trashList').querySelectorAll('button').length,2);
+  byId('trashList').querySelector('button').click();
+  for(let i=0;i<100 && (await cloudCapture()).recipes.filter(r=>r.deletedAt).length!==1;i++)await tick(10);
+  await tick(30);
+  assert.equal(byId('trashList').querySelectorAll('button').length,1);
+  const restored=(await cloudCapture()).recipes.find(r=>r.title.startsWith('削除候補')&&!r.deletedAt);
+  const oldDate=new Date(Date.now()-31*86400000).toISOString();
+  await trashRecipes([restored.id],oldDate);
+  await purgeExpiredTrash([restored.id, ...(await cloudCapture()).recipes.filter(r=>r.deletedAt).map(r=>r.id)]);
+  assert.equal((await cloudCapture()).recipes.length,2);
+  assert.equal((await cloudCapture()).recipes.filter(r=>r.deletedAt).length,1);
   await tick(30);
   dom.window.close();
 });
