@@ -39,9 +39,10 @@ test('確認なしで複数レシピを追加し、旧下書きの編集・編�
  remote.push({id:ids[2],recipe_text:'三つ目の料理\n煮る',created_at:'2026-10-18T02:00:00.000Z'});
  document.getElementById('aiRefresh').click();await until(async()=>(await all('recipes')).length===4);
  assert.equal(text.value,protectedText);assert.equal(confirms,0);await tick(550);
- document.getElementById('backHome').click();await tick(30);card('AIからの料理').click();document.getElementById('deleteRecipe').click();await until(async()=>!(await all('recipes')).some(r=>r.id===imported.id));
+ document.getElementById('backHome').click();await tick(30);card('AIからの料理').click();document.getElementById('deleteRecipe').click();await until(async()=>(await all('recipes')).some(r=>r.id===imported.id&&r.deletedAt));
  failAck=false;const checks=listCalls;document.getElementById('aiRefresh').click();await until(()=>listCalls>checks);await tick(100);
- assert.equal((await all('recipes')).length,3,'削除したレシピは受信通知の再送で復活しない');
+ assert.equal((await all('recipes')).filter(r=>!r.deletedAt).length,3,'削除したレシピは受信通知の再送で復活しない');
+ assert.equal((await all('recipes')).filter(r=>r.id===imported.id&&r.deletedAt).length,1);
  assert.equal((await all('recipes')).find(r=>r.id==='original').recipeText,protectedText);
  assert.equal(document.querySelectorAll('.recipe-card').length,3);assert.equal((await all('aiDrafts')).length,0);
  // A failed transaction leaves the pending body and receipt unacknowledged.
@@ -49,10 +50,10 @@ test('確認なしで複数レシピを追加し、旧下書きの編集・編�
  IDBObjectStore.prototype.add=function(value,...args){const request=originalAdd.call(this,value,...args);if(this.name==='recipes'&&value.id===importedId(ids[3]))queueMicrotask(()=>this.transaction.abort());return request;};
  remote.push({id:ids[3],recipe_text:'保存を再試行する料理\n焼く',created_at:'2026-10-18T03:00:00.000Z'});
  try{document.getElementById('aiRefresh').click();await until(async()=>(await all('aiDrafts')).some(d=>d.id===ids[3]));await tick(80);
-  assert.equal(await hasReceivedAiDraft(ids[3]),false);assert.ok(!ackCalls.some(url=>url.includes(ids[3])));assert.equal((await all('recipes')).length,3);
+  assert.equal(await hasReceivedAiDraft(ids[3]),false);assert.ok(!ackCalls.some(url=>url.includes(ids[3])));assert.equal((await all('recipes')).filter(r=>!r.deletedAt).length,3);
  }finally{IDBObjectStore.prototype.add=originalAdd;}
- document.getElementById('aiRefresh').click();await until(async()=>(await all('recipes')).length===4);assert.equal((await all('aiDrafts')).length,0);
- const capture=await cloudCapture();assert.equal(capture.recipes.length,4);assert.ok(capture.meta.revision>=4);
+ document.getElementById('aiRefresh').click();await until(async()=>(await all('recipes')).filter(r=>!r.deletedAt).length===4);assert.equal((await all('aiDrafts')).length,0);
+ const capture=await cloudCapture();assert.equal(capture.recipes.filter(r=>!r.deletedAt).length,4);assert.ok(capture.meta.revision>=4);
  const before=listCalls;await tick(100);assert.equal(listCalls,before,'定期ポーリングは追加しない');
 });
 test('複数画面の同時受信は一度だけ確定し、削除後も再取り込みしない',async()=>{
