@@ -2,7 +2,7 @@
 本番: https://recipe-deck-backups.dengana-10011212.workers.dev/
 対象: 既存 Worker recipe-deck-backups。D1 DBバインディング・復旧キーのハッシュSecret・URLを維持する。新しいWorker/D1の作成、DBマイグレーション、Secret変更・削除は通常CIの対象外。
 
-## 初回セットアップ（未実施、管理者が行う）
+## 初回セットアップ（管理者向け・既存環境では再実行不要）
 1. Cloudflare管理画面または認証済みCLIで既存Workerの設定・バインディング・公開URL・トリガー・ルート・Secret名・現在稼働版を読み取り照合する。wrangler.tomlにない設定は現在値とCLIの挙動を確認し、維持されることを確認するまで自動公開を有効化しない。Secret値・復旧キーを表示しない。
 2. デプロイ専用APIトークンを作成。可能なら既存Worker単体にEditorを付与し、必要な読み取り権限だけ追加する。アカウント全体の書き込み・D1書き込み・DNS編集・請求・ユーザー管理は不要。権限不足の場合は内容を確認して必要最小限を個別追加する。既存OAuthを流用しない。
 3. GitHubリポジトリ Settings > Environments で recipe-deck-production を設定。可能ならデプロイ可能ブランチを main に制限する。Environment secret CLOUDFLARE_API_TOKEN と environment variable CLOUDFLARE_ACCOUNT_ID を設定する。トークンを会話・ソース・ログに貼らない。
@@ -15,6 +15,13 @@
 CLIバージョンは固定。依存関係の追加・CLI更新は別途レビューする（CLI単体の固定でありCLIの推移依存は未ロック）。
 構成はレビュー済みblobハッシュ、マイグレーションはレビュー済み基準コミットとの比較でブロック。必要ならバックアップと移行計画を別途確認し、対応する基準を更新する。自動公開はDB変更やバックアップの代わりではない。
 本番設定の検査・strictモードで不一致や失敗が出たら安全側に停止。安易に検査を外さない。
+
+## main 更新後の自動公開の確認
+
+1. Actions で統合後のコミット SHA に一致する `main` の `push` 実行を開く。文書だけの変更でも公開対象になる。
+2. `test` と `deploy` の結果を確認する。`deploy` 内の本番設定検査、公開（Publish）、公開ファイル照合（Verify published public assets）のすべてが成功したことを確認する。公開がスキップされた場合は自動公開の成功に数えない。
+3. 照合対象は `index.html` と `service-worker.js`。公開前後のバージョン ID と実行 URL を記録する。公開後は `main` で `publish` と `stage_candidate` を両方オフにして手動検査し、公開した版が 100% 稼働し、D1 接続先・Secret 名・互換性設定が一致することを確認する。
+4. 公開後の照合に失敗した場合は、既に本番が切り替わっている可能性がある。再実行の前に稼働版と失敗した工程を確認し、下記の停止・復旧手順を参照する。
 
 ## 停止と復旧
 RECIPE_DECK_AUTO_DEPLOYをfalseにし、進行中のActionsを確認。既に始まった公開は変数変更だけで停止しない。必要に応じて実行をキャンセル。
