@@ -102,7 +102,7 @@ const provider=new OAuthProvider<any>({
     return json({error:'APIがありません'},404);
   }},
   authorizeEndpoint:'/oauth/authorize',tokenEndpoint:'/oauth/token',clientRegistrationEndpoint:'/oauth/register',
-  accessTokenTTL:3600,refreshTokenTTL:2592000,scopesSupported:[SCOPE,'offline_access'],requiredScopes:[SCOPE],
+  accessTokenTTL:3600,refreshTokenTTL:2592000,refreshTokenIdleTTL:2592000,scopesSupported:[SCOPE,'offline_access'],requiredScopes:[SCOPE],
   resourceMetadata:{resource:RESOURCE,authorization_servers:[BASE]},clientIdMetadataDocumentEnabled:true,
   clientRegistrationCallback:({clientMetadata}:any)=>Array.isArray(clientMetadata.redirect_uris)&&clientMetadata.redirect_uris.length&&clientMetadata.redirect_uris.every(allowedHost)?undefined:{code:'invalid_client_metadata',description:'ChatGPTからの接続だけを許可しています。'},
 });

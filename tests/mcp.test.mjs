@@ -44,7 +44,7 @@ async function authorize(env){
   const tokenForm=new URLSearchParams({grant_type:'authorization_code',client_id:client.client_id,code:returned.searchParams.get('code'),redirect_uri:redirect,code_verifier:verifier,resource:BASE+'/mcp'});
   const exchanged=await run(env,req('/oauth/token','POST',tokenForm.toString(),{'Content-Type':'application/x-www-form-urlencoded'}));
   assert.equal(exchanged.status,200,await exchanged.clone().text());const tokens=await exchanged.json();assert.equal(tokens.expires_in,3600);assert.ok(tokens.refresh_token);
-  return {...tokens,codeForm:tokenForm.toString()};
+  return {...tokens,clientId:client.client_id,codeForm:tokenForm.toString()};
 }
 test('匿名・復旧キー・他オリジンではMCPを操作できず、メタデータだけ公開する',async()=>{
   const env=setup();
@@ -79,4 +79,40 @@ test('実際のOAuth/PKCE認証で下書きだけ追加でき、再送・受信�
   assert.equal(env.DB.db.prepare('SELECT count(*) AS n FROM backups').get().n,0);
   assert.equal(env.DB.db.prepare('SELECT count(*) AS n FROM auth_sessions').get().n,1);
   const stored=JSON.stringify(env.DB.db.prepare('SELECT * FROM mcp_oauth_store').all());assert.ok(!stored.includes(tokens.access_token));assert.ok(!stored.includes(key));
+});
+
+test('成功した更新で30日の有効期限を延長し、未使用期限・解除・権限を守る',async()=>{
+  const realNow=Date.now,base=realNow(),day=86400000;
+  let now=base;
+  Date.now=()=>now;
+  try {
+    const env=setup(),initial=await authorize(env);
+    const refresh=(tokens)=>run(env,req('/oauth/token','POST',new URLSearchParams({
+      grant_type:'refresh_token',client_id:initial.clientId,refresh_token:tokens.refresh_token,resource:BASE+'/mcp'
+    }).toString(),{'Content-Type':'application/x-www-form-urlencoded'}));
+    const list=(tokens)=>post(env,'/mcp',{jsonrpc:'2.0',id:1,method:'tools/list'},{Authorization:'Bearer '+tokens.access_token});
+    now=base+29*day;
+    assert.equal((await list(initial)).status,401,'Access tokens still expire after one hour');
+    const first=await refresh(initial);
+    assert.equal(first.status,200,await first.clone().text());
+    const updated=await first.json();
+    assert.equal(updated.expires_in,3600);
+    assert.notEqual(updated.refresh_token,initial.refresh_token);
+    now=base+31*day;
+    const second=await refresh(updated);
+    assert.equal(second.status,200,'Active grant survives original 30-day deadline');
+    const current=await second.json();
+    assert.equal(current.expires_in,3600);
+    const tools=await (await list(current)).json();
+    assert.deepEqual(tools.result.tools.map(t=>t.name),['create_recipe_draft']);
+    now=base+62*day;
+    assert.notEqual((await refresh(current)).status,200,'Idle grant expires after 30 days without refresh');
+    const env2=setup(),tokens=await authorize(env2);
+    const revoked=await run(env2,req('/v1/mcp/revoke-all','POST',undefined,{Origin:BASE,Authorization:'Bearer '+key}));
+    assert.equal(revoked.status,200);
+    const form=new URLSearchParams({grant_type:'refresh_token',client_id:tokens.clientId,refresh_token:tokens.refresh_token,resource:BASE+'/mcp'});
+    assert.notEqual((await run(env2,req('/oauth/token','POST',form.toString(),{'Content-Type':'application/x-www-form-urlencoded'}))).status,200,'Revocation blocks ongoing refresh');
+    assert.equal(env.DB.db.prepare('SELECT count(*) AS n FROM mcp_drafts').get().n,0);
+    assert.equal(env2.DB.db.prepare('SELECT count(*) AS n FROM mcp_drafts').get().n,0);
+  } finally {Date.now=realNow;}
 });
